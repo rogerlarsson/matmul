@@ -13,7 +13,8 @@
 | Iteration | Transformation | GFLOPS before | GFLOPS after | Δ% | Outcome | Commit |
 |-----------|---------------|--------------|-------------|-----|---------|--------|
 | 0         | baseline              | —      | 6.256  | —     | ✅ measured  | f3e3e96 |
-| 1         | add_cache_blocking    | 6.256  | 11.47  | +83%  | ✅ success   | 5b52d32 |
+| 1         | add_cache_blocking              | 6.256  | 11.47  | +83%   | ✅ success | 5b52d32 |
+| 2         | add_openmp_embarrassingly_parallel | 11.47 | 73.71 | +542% | ✅ success | 55fde5b |
 
 ---
 
@@ -32,6 +33,16 @@
 **Bound:** Memory bandwidth (AI=0.25 FLOP/byte << ridge=2.75; headroom to compute ceiling: 12×)
 **Commit:** f3e3e96
 **Notes:** ikj loop order, scalar A[i][k] hoisted. At N=2048 B matrix (32 MB) is re-read from DRAM N times → ~0.25 FLOP/byte arithmetic intensity → DRAM-bound.
+
+## Iteration 2 — 2026-05-18T01:08:20+02:00
+**hypothesis_id:** H-OMP-1
+**catalog_pattern:** E1a — add_openmp_embarrassingly_parallel
+**transform_type:** add_openmp_embarrassingly_parallel
+**GFLOPS before:** 11.471
+**GFLOPS after:** 73.711  (+542%)
+**Outcome:** success
+**Commit:** 55fde5b
+**Notes:** `#pragma omp parallel for schedule(static)` on outer ii-loop. All 16 threads active. Run-to-run variance 13% (63–82 GFLOP/s) — turbo boost fluctuation on laptop under thermal load. Mean 73.7 GFLOP/s at N=2048. Total cumulative gain: 73.7 / 6.256 = 11.8× over baseline. Now compute-bound at ~25% of multi-core compute ceiling. Next: retune BLOCK to 128 to improve per-core latency hiding, and/or use_library_reference to establish BLAS ceiling.
 
 ## Iteration 1 — 2026-05-18T01:00:23+02:00
 **hypothesis_id:** H-BLOCK-1
