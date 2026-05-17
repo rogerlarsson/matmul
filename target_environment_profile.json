@@ -17,7 +17,7 @@
   },
   "numa_nodes": 1,
   "ram_MB": 31700,
-  "peak_gflops_dp": null,
+  "peak_gflops_dp": 75.2,
   "peak_membw_1core_GBs": 27.38,
   "peak_membw_allcore_GBs": 50.45,
   "peak_membw_stream_array_size": 10000000,

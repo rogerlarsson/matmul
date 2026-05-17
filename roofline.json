@@ -1,0 +1,19 @@
+{
+  "iteration": 0,
+  "timestamp": "2026-05-18T00:51:14+02:00",
+  "threads": 1,
+  "peak_gflops_dp": 75.2,
+  "peak_gflops_dp_note": "theoretical: 2 FMA units × 4 doubles × 2 FLOPS × 4.7 GHz single-core turbo (Golden Cove P-core, AVX2)",
+  "peak_membw_ceiling_GBs": 27.38,
+  "peak_membw_ceiling_type": "single-core",
+  "ridge_point_flop_per_byte": 2.75,
+  "current_GFLOPS": 6.256,
+  "current_AI": 0.25,
+  "current_AI_note": "naive matmul: B re-read from DRAM N=2048 times; 2N³ FLOPS / (N×N²×8 bytes) = 0.25 FLOP/byte",
+  "attainable_GFLOPS": 6.845,
+  "bound": "memory",
+  "efficiency_pct": 91.4,
+  "headroom_to_memory_ceiling_x": 1.09,
+  "headroom_to_compute_ceiling_x": 12.0,
+  "notes": "Current code is at 91% of single-core DRAM bandwidth ceiling — almost no headroom left without changing the access pattern. Cache blocking raises AI toward the ridge point, unlocking the compute ceiling. OpenMP parallelism shifts to the all-core bandwidth ceiling (50.45 GB/s). Combining blocking + OpenMP can target 50+ GFLOP/s."
+}
