@@ -49,9 +49,7 @@ REF      := -O3 -DNDEBUG
 REF_N    := 1024
 
 # --- Linker flags -----------------------------------------------------------
-LDFLAGS  :=
-# Uncomment below to link OpenMP (for future parallel extension)
-# LDFLAGS += -fopenmp
+LDFLAGS  := -fopenmp
 
 # ---------------------------------------------------------------------------
 .PHONY: all debug reference bench test clean

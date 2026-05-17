@@ -103,6 +103,7 @@ private:
 
     constexpr std::size_t BLOCK = 64;
 
+    #pragma omp parallel for schedule(static)
     for (std::size_t ii = 0; ii < M; ii += BLOCK)
         for (std::size_t kk = 0; kk < K; kk += BLOCK)
             for (std::size_t jj = 0; jj < N; jj += BLOCK) {
