@@ -101,7 +101,7 @@ private:
     const std::size_t M = A.rows(), K = A.cols(), N = B.cols();
     Matrix C(M, N);
 
-    constexpr std::size_t BLOCK = 64;
+    constexpr std::size_t BLOCK = 128;
 
     #pragma omp parallel for schedule(static)
     for (std::size_t ii = 0; ii < M; ii += BLOCK)
