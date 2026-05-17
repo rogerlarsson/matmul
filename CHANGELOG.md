@@ -16,6 +16,7 @@
 | 1         | add_cache_blocking              | 6.256  | 11.47  | +83%   | ✅ success | 5b52d32 |
 | 2         | add_openmp_embarrassingly_parallel | 11.47 | 73.71 | +542% | ✅ success | 55fde5b |
 | 3         | retune_block_size B=128            | 73.71 | 80.69 | +9.5% | ✅ success | f09b8b3 |
+| 4         | add_restrict_noalias               | 80.69 | —     | —     | ❌ regression (AVX2 lost) | aa47168 (rolled back) |
 
 ---
 
@@ -64,6 +65,16 @@
 **Outcome:** success (below expected 200%, but not regression)
 **Commit:** 5b52d32
 **Notes:** 64×64×64 tile blocking, loop order (ii,kk,jj,i,k,j). AVX2+FMA vectorization preserved (vfmadd213pd, 46 ymm instructions). Success criterion (≥200%) not met — gain is 83%. Root cause: with B=64, the inner j-loop has only 16 AVX2 iterations, insufficient to hide L2 read latency (~14 cycles). Code is now compute-bound at ~15% of peak (not memory-bound — throughput is similar at N=512 and N=2048). Next: retune block size to B=128 (more independent FMAs per tile) or add OpenMP to scale across 12 cores.
+
+## Iteration 4 — 2026-05-18T01:37:53+02:00
+**hypothesis_id:** H-RESTRICT-1
+**catalog_pattern:** B1 — add_restrict_noalias
+**transform_type:** add_restrict_noalias
+**GFLOPS before:** 80.694
+**GFLOPS after:** —  (rolled back)
+**Outcome:** regression — AVX2 vectorization lost
+**Commit:** aa47168 (rolled back — change discarded, not committed)
+**Notes:** Replaced A.at()/B.at()/C.at() calls with raw __restrict__ pointer indexing (Adata[i*K+k] etc). Compiler reported "not vectorized: complicated access pattern" on inner j-loop (line 121). objdump showed 0 ymm instructions vs 251 before. Reverted with `git checkout -- matmul.cpp`. Root cause: the indirect index expressions (i*N+j with variable N) may have confused the vectorizer's dependence analysis even with __restrict__. The A.at() inline path vectorized cleanly; the explicit pointer form did not. Discard H-RESTRICT-1 entirely.
 
 <!-- subsequent iterations appended here by cpp-optimization-code-transformation
      using the template below — do not edit this comment
