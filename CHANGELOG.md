@@ -15,6 +15,7 @@
 | 0         | baseline              | —      | 6.256  | —     | ✅ measured  | f3e3e96 |
 | 1         | add_cache_blocking              | 6.256  | 11.47  | +83%   | ✅ success | 5b52d32 |
 | 2         | add_openmp_embarrassingly_parallel | 11.47 | 73.71 | +542% | ✅ success | 55fde5b |
+| 3         | retune_block_size B=128            | 73.71 | 80.69 | +9.5% | ✅ success | f09b8b3 |
 
 ---
 
@@ -33,6 +34,16 @@
 **Bound:** Memory bandwidth (AI=0.25 FLOP/byte << ridge=2.75; headroom to compute ceiling: 12×)
 **Commit:** f3e3e96
 **Notes:** ikj loop order, scalar A[i][k] hoisted. At N=2048 B matrix (32 MB) is re-read from DRAM N times → ~0.25 FLOP/byte arithmetic intensity → DRAM-bound.
+
+## Iteration 3 — 2026-05-18T01:22:35+02:00
+**hypothesis_id:** H-RETUNE-1
+**catalog_pattern:** A2 — retune_block_size
+**transform_type:** retune_block_size
+**GFLOPS before:** 73.711
+**GFLOPS after:** 80.694  (+9.5%)
+**Outcome:** success (below 30% target; positive but modest)
+**Commit:** f09b8b3
+**Notes:** BLOCK 64→128. Tile 96→384 KB (still fits L2). Inner j-loop doubled from 16→32 AVX2 iterations. Gain +9.5% vs expected +30%. High variance (σ=9.1, range 70–88 GFLOP/s) — laptop turbo boost makes precise measurement difficult. With N=2048 and B=128, exactly 16 ii-tiles for 16 threads (1 per thread), so load imbalance between P-cores and E-cores may limit gain. Next: H-RESTRICT-1 or H-BLAS-1 ceiling reference.
 
 ## Iteration 2 — 2026-05-18T01:08:20+02:00
 **hypothesis_id:** H-OMP-1
