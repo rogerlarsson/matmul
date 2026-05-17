@@ -1,0 +1,31 @@
+{
+  "os_name": "Ubuntu",
+  "os_version": "24.04",
+  "os_id": "ubuntu",
+  "kernel_version": "6.17.0-23-generic",
+  "arch": "x86_64",
+  "cpu_model": "12th Gen Intel(R) Core(TM) i7-1260P",
+  "cpu_cores": 12,
+  "cpu_threads": 16,
+  "cpu_max_mhz": 4700.0,
+  "simd": ["SSE4.2", "AVX", "AVX2", "FMA", "AVX-VNNI"],
+  "cache": {
+    "L1d_KB": 48, "L1d_line_B": 64,
+    "L1i_KB": 32, "L1i_line_B": 64,
+    "L2_KB": 1280, "L2_line_B": 64,
+    "L3_MB": 18,  "L3_line_B": 64
+  },
+  "numa_nodes": 1,
+  "ram_MB": 31700,
+  "peak_gflops_dp": null,
+  "peak_membw_1core_GBs": 27.38,
+  "peak_membw_allcore_GBs": 50.45,
+  "peak_membw_stream_array_size": 10000000,
+  "gcc_version": "13.3.0",
+  "perf_paranoid": 1,
+  "has_perf": true,
+  "has_hw_counters": true,
+  "has_valgrind": false,
+  "has_likwid": true,
+  "likwid_version": "5.2.2"
+}
