@@ -17,6 +17,7 @@
 | 2         | add_openmp_embarrassingly_parallel | 11.47 | 73.71 | +542% | ✅ success | 55fde5b |
 | 3         | retune_block_size B=128            | 73.71 | 80.69 | +9.5% | ✅ success | f09b8b3 |
 | 4         | add_restrict_noalias               | 80.69 | —     | —     | ❌ regression (AVX2 lost) | aa47168 (rolled back) |
+| 5         | use_library_reference (OpenBLAS)   | 80.69 | 239.4 | —     | 📏 ceiling reference      | (not committed) |
 
 ---
 
@@ -65,6 +66,16 @@
 **Outcome:** success (below expected 200%, but not regression)
 **Commit:** 5b52d32
 **Notes:** 64×64×64 tile blocking, loop order (ii,kk,jj,i,k,j). AVX2+FMA vectorization preserved (vfmadd213pd, 46 ymm instructions). Success criterion (≥200%) not met — gain is 83%. Root cause: with B=64, the inner j-loop has only 16 AVX2 iterations, insufficient to hide L2 read latency (~14 cycles). Code is now compute-bound at ~15% of peak (not memory-bound — throughput is similar at N=512 and N=2048). Next: retune block size to B=128 (more independent FMAs per tile) or add OpenMP to scale across 12 cores.
+
+## Iteration 5 — 2026-05-18T01:45:00+02:00
+**hypothesis_id:** H-BLAS-1
+**catalog_pattern:** F1 — use_library_reference
+**transform_type:** use_library_reference
+**GFLOPS before:** 80.694
+**GFLOPS after:** 239.4 (mean of 245.9 / 244.8 / 227.4)
+**Outcome:** ceiling reference (not a permanent change — benchmark only)
+**Commit:** (not committed — blas_bench.cpp removed after measurement)
+**Notes:** OpenBLAS 0.3.26 cblas_dgemm at N=2048, CblasRowMajor. 239 GFLOP/s = 73.3% of 326 GFLOP/s theoretical multi-core ceiling. Our best (80.7 GFLOP/s) is 33.7% of OpenBLAS. Gap of ~3× to library. Closing this gap requires an AVX2 microkernel with register tiling (6×16 or 8×12 double accumulator tile), explicit prefetch, and careful scheduling — the same techniques OpenBLAS uses internally. Cumulative gain vs baseline: 80.7 / 6.256 = 12.9×.
 
 ## Iteration 4 — 2026-05-18T01:37:53+02:00
 **hypothesis_id:** H-RESTRICT-1
