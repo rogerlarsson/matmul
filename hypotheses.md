@@ -1,112 +1,105 @@
-# Hypotheses — Iteration 0
-**Date:** 2026-05-18T00:54:26+02:00
-**Current GFLOPS:** 6.256  (91.4% of memory bandwidth ceiling; 8.3% of peak compute)
-**Bound:** memory  (AI = 0.25 FLOP/byte << ridge = 2.75 FLOP/byte)
-**Hot function:** multiply() (6% of samples at N=512; dominates at N=2048 in wall time)
+# Hypotheses — Iteration 1
+**Date:** 2026-05-18T01:08:20+02:00
+**Current GFLOPS:** 11.471  (15.3% of 75.2 GFLOP/s compute ceiling)
+**Bound:** compute  (AI ≈ 16 FLOP/byte >> ridge 2.75; similar throughput at N=512 and N=2048)
+**Hot function:** multiply() (compute-bound; verifier still dominates perf samples at N=512)
 
 ---
 
 ## Observation Summary
 
 ```
-hot_function:          multiply (target); verify_brute dominates perf samples at N=512
-simd_in_use:           ymm  (AVX2 vfmadd213pd, vbroadcastsd, vmovupd — inner j-loop vectorized 4×)
-inner_loop_stride:     unit (B[k][j] row-sequential, C[i][j] row-sequential)
-vectorisation_blocker: aliasing version present (runtime check; ymm path taken for std::vector data)
-unroll_present:        yes (ymm2..ymm13 visible — ≥8 ymm FMAs per inner-j iteration)
-IPC:                   0.35 (perf sample; dominated by verify_brute's ijk cache thrashing)
-L1_miss_rate:          58.5% (dominated by verify; multiply's ikj is sequential)
-LLC_miss_rate:         ~100% at N=2048 (3×2048²×8=96 MB >> 18 MB L3)
-tiling_present:        false
+hot_function:          multiply (target)
+simd_in_use:           ymm  (AVX2 vfmadd213pd preserved, 46 ymm instructions; vbroadcastsd + vmovupd)
+inner_loop_stride:     unit (j-loop: B[k][jj..jj+BLOCK] and C[i][jj..jj+BLOCK] sequential)
+vectorisation_blocker: aliasing version still present (runtime check; ymm path always taken)
+tiling_present:        true  (64×64×64 BLOCK)
+IPC:                   0.39  (verifier-dominated; real multiply IPC likely ~0.5-0.8)
+L1_miss_rate:          61.2% (verifier-dominated)
+LLC_miss_rate:         0.53% (N=512; data fits in L3 → blocking effective at small N)
 threads:               1
 compile_flags_ok:      true (-O3 -march=native -funroll-loops -ffast-math -DNDEBUG)
-fp_variation_accepted: true (ikj accumulation order unchanged within any single thread)
-dependency_class:      independent  (multiply i-loop: each i writes only C[i,:])
+fp_variation_accepted: true (i-loop parallelism doesn't reorder k-accumulation per thread)
+dependency_class:      independent  (multiply outer ii/i-loops; each i writes only C[i,:])
 reduction_var:         null
 ```
 
-The inner j-loop is already AVX2+FMA vectorized and unrolled by the compiler.
-The **sole bottleneck** is that B (32 MB at N=2048) is re-read from DRAM for every row
-of A — N=2048 times — giving AI=0.25 FLOP/byte. We are at 91% of the single-core
-DRAM ceiling with no compute headroom left in the current access pattern.
+The code is now compute-bound. The 15.3% compute efficiency gap has two components:
+1. **L2 latency not hidden**: inner j-loop has BLOCK/4 = 16 AVX2 FMA iterations per (i,k) pair.
+   With L2 latency ~14 cycles and only ~2 independent FMA chains visible to the OOO engine,
+   the CPU stalls waiting for B[k][jj:] loads.
+2. **Single-threaded**: 11 idle cores.
 
-Nothing in groups C or D will help: SIMD is already active and FMA is in use.
-Groups A (cache blocking) and E (parallelism) are the levers.
+C and D group checks:
+- C1 (SIMD): already active → skip
+- D1 (FMA): already active (vfmadd213pd) → skip
+- D2 (unroll): already unrolled by compiler (8+ ymm regs) → marginal gain expected
+- C2 (intrinsics): compiler already vectorizes; intrinsics only needed if auto-vec failed
+
+Effective levers: **E1a (OpenMP)** — scale to all cores; **A2 (retune block size)** — B=128
+hides latency better by doubling inner-loop length.
 
 ---
 
 ## H1
-**hypothesis_id:** H-BLOCK-1
-**catalog_pattern:** A1 — add_cache_blocking
-**transform_type:** add_cache_blocking
-**expected_gain_x:** 5.0
-**effort:** medium
+**hypothesis_id:** H-OMP-1
+**catalog_pattern:** E1a — add_openmp_embarrassingly_parallel
+**transform_type:** add_openmp_embarrassingly_parallel
+**expected_gain_x:** 8.0
+**effort:** low
 **Rationale:**
-No tiling present. At N=2048, A+B+C = 96 MB >> 18 MB L3; B matrix is re-read
-from DRAM N=2048 times giving AI=0.25 FLOP/byte. Blocking with B=64 produces L2-fitting
-tiles (3×64²×8=96 KB << L2=1280 KB) and estimated AI≈5.3 FLOP/byte, which is
-well above the ridge point (2.75 FLOP/byte). The code becomes compute-bound;
-attainable GFLOP/s rises from 6.85 → ~75 GFLOP/s ceiling with real efficiency
-of 30–50 GFLOP/s expected (5–8× gain). This is the foundational transformation —
-all other gains multiply on top of it.
+multiply's outer ii-loop is embarrassingly parallel: each ii-block works on C[ii:ii+64, :]
+(private write range), reads A[ii:ii+64, :] (private rows), and reads all of B (shared
+read-only). No shared writes. Adding `#pragma omp parallel for schedule(static)` to the
+outer ii-loop distributes work across 12 cores. Each core has a private L2 (1.28 MB)
+sufficient to hold 3 tiles (96 KB). B tiles will be shared from L3 or DRAM — with 12
+cores, effective bandwidth rises to all-core (50.45 GB/s). Since we are compute-bound
+(AI=16 >> ridge), the speedup is compute-limited: 12 cores × 11.5 GFLOP/s = ~138 GFLOP/s
+theoretical; real world 50–80 GFLOP/s expected (contention, OS jitter, memory sharing).
+fp_variation_accepted: true — i-loop parallelism doesn't change k-accumulation order within any thread.
 
 **Parameters:**
   target_file: matmul.cpp
   target_function: multiply
-  loop_vars: ["i", "k", "j"]
-  current_order: ikj (no blocking)
-  tile_sizes: {i: 64, k: 64, j: 64}
-  target_cache_level: L2
-  tile_basis: "3 × 64² × 8 = 96 KB fits L2 (1280 KB); AI = 64/12 ≈ 5.3 FLOP/byte > ridge 2.75"
-  element_type: double
-  simd_alignment: 4 doubles = 32 bytes (tile size already multiple of 4)
-  new_loop_structure: |
-    for ii in 0..M step 64:
-      for kk in 0..K step 64:
-        for jj in 0..N step 64:
-          for i in ii..min(ii+64,M):
-            for k in kk..min(kk+64,K):
-              a_ik = A.at(i,k)
-              for j in jj..min(jj+64,N):
-                C.at(i,j) += a_ik * B.at(k,j)
+  loop_var: ii  (outermost loop — the tile-level i-loop)
+  pragma: "#pragma omp parallel for schedule(static)"
+  placement: immediately before `for (std::size_t ii = 0; ii < M; ii += BLOCK)`
+  flags_to_add: ["-fopenmp"]
+  makefile_ldflags_to_add: "-fopenmp"
+  schedule: static  (all ii-tiles cost O(K×N) = equal work for square matrices)
+  fp_variation_accepted: true
 
-**Success criterion:** GFLOPS_delta_pct >= 200 (i.e. at least 3× = 18.8 GFLOP/s);
-ymm registers still visible in objdump of inner j-loop.
-**Watch for:** If gain < 3×, tile sizes may need retuning (A2). Also check that
-the compiler still vectorises the innermost j-loop after restructuring.
+**Success criterion:** GFLOPS_delta_pct >= 300 (>= 45.9 GFLOP/s at N=2048);
+`perf stat` shows >1 thread active.
+**Watch for:** If gain < 4×, cores may be contending for shared L3/DRAM bandwidth on B.
+In that case, apply H-RETUNE-1 next to reduce B traffic per core.
 
 ---
 
 ## H2
-**hypothesis_id:** H-OMP-1
-**catalog_pattern:** E1a — add_openmp_embarrassingly_parallel
-**transform_type:** add_openmp_embarrassingly_parallel
+**hypothesis_id:** H-RETUNE-1
+**catalog_pattern:** A2 — retune_block_size
+**transform_type:** retune_block_size
 **expected_gain_x:** 1.8
 **effort:** low
 **Rationale:**
-multiply's outer i-loop is embarrassingly parallel: iteration i reads A[i,:] (read-only
-span of A row) and all of B (read-only), and writes only C[i,:]. No shared writes,
-no loop-carried dependencies, no reduction variable. Parallelising the i-loop with
-OpenMP pushes memory bandwidth usage from single-core (27.38 GB/s) to all-core
-(50.45 GB/s ceiling), lifting attainable GFLOP/s from 6.85 → 12.6 GFLOP/s
-(still memory-bound without blocking). OpenMP alone is a ~1.8× gain. Combined with
-H1 (blocking), OpenMP can scale near-linearly to 12 cores on the compute-bound
-problem — potentially 30–60× over baseline.
+Current BLOCK=64 gives 16 AVX2 FMA iterations per inner j-loop — insufficient to hide
+L2 read latency (~14 cycles on Alder Lake). Increasing to BLOCK=128 doubles the j-loop
+length to 32 AVX2 iterations, giving the out-of-order engine more independent loads in
+flight and better amortizing the latency cost. Tile size: 3×128²×8=384 KB << L2 (1280 KB) ✓.
+AI: 128/4 = 32 FLOP/byte (still strongly compute-bound). Expected single-core gain: 1.5–2×
+(from ~11.5 to 17–23 GFLOP/s), which then multiplies with H-OMP-1 for maximum combined effect.
 
 **Parameters:**
   target_file: matmul.cpp
-  target_function: multiply
-  loop_var: i  (outermost loop in multiply)
-  pragma: "#pragma omp parallel for schedule(static)"
-  flags_to_add: ["-fopenmp"]
-  makefile_ldflags_to_add: "-fopenmp"
-  fp_variation_accepted: true  (i-loop parallelism does not reorder k-accumulation)
-  schedule: static  (all i-iterations cost O(K×N) = equal work for square matrices)
+  target_symbol: BLOCK
+  B_old: 64
+  B_new: 128
+  basis: "3 × 128² × 8 = 384 KB fits L2 (1280 KB); doubles inner j-loop from 16 to 32 AVX2 iters"
 
-**Success criterion:** GFLOPS_delta_pct >= 50 (> 9.4 GFLOP/s); perf shows 
-multiple threads active via `perf stat -e task-clock`.
-**Watch for:** Without blocking, bandwidth saturation limits gain to ~1.8×.
-Apply H1 first for maximum benefit. Also ensure the Makefile links with -fopenmp.
+**Success criterion:** GFLOPS_delta_pct >= 30 (>= 14.9 GFLOP/s single-threaded).
+**Watch for:** If gain < 20%, try B=96 or B=256 — optimal B depends on Alder Lake's
+OOO window size and L2 associativity.
 
 ---
 
@@ -117,25 +110,19 @@ Apply H1 first for maximum benefit. Also ensure the Makefile links with -fopenmp
 **expected_gain_x:** 1.08
 **effort:** low
 **Rationale:**
-The compiler emits a runtime aliasing check inside multiply ("loop versioned for
-vectorization because of possible aliasing" in -fopt-info-vec-missed). This means
-two code paths exist: the fast ymm path and a scalar fallback, plus a pointer
-comparison at loop entry. While the ymm path is always taken for std::vector data,
-adding __restrict__ to the raw pointer variables used inside the inner loop eliminates
-the branch and the scalar dead path, slightly reducing code size and branch
-misprediction risk. Gain will be small (~5–10%) since we are memory-bound, not
-instruction-bound. Useful to apply once blocking makes us compute-bound.
+Aliasing version still present (compiler emits runtime check + scalar fallback path).
+Now that we are compute-bound, eliminating the dead scalar code path and branch
+reduces frontend pressure. Expected gain: 5–10% (small but free). Best applied
+after OMP and retune to measure cleanly.
 
 **Parameters:**
   target_file: matmul.cpp
-  target_function: multiply
-  approach: extract raw pointers from matrix data vectors before inner loops and
-            annotate with __restrict__; e.g.
-            const double* __restrict__ bptr = B.span().data() + k * N;
-                  double* __restrict__ cptr = C.span().data() + i * N;
-  pointer_args: ["bptr (B row k)", "cptr (C row i)"]
+  target_function: multiply (inner tile loops)
+  approach: extract raw double* pointers before inner (i,k,j) loops with __restrict__;
+            e.g. const double* __restrict__ arow = A.span().data() + i * K + kk;
+                 const double* __restrict__ brow = B.span().data() + k * N + jj;
+                       double* __restrict__ crow = C.span().data() + i * N + jj;
+  pointer_args: ["arow (A row slice)", "brow (B row slice)", "crow (C row slice)"]
 
-**Success criterion:** GFLOPS_delta_pct >= 5; aliasing-version branch no longer
-appears in objdump (no parallel scalar fallback loop).
-**Watch for:** Must verify aliasing never actually occurs (A, B, C are distinct
-Matrix objects — they don't alias). Apply after blocking for meaningful measurement.
+**Success criterion:** GFLOPS_delta_pct >= 5; aliasing branch removed from objdump.
+**Watch for:** Verify A, B, C are non-overlapping Matrix objects before applying.

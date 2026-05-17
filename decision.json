@@ -1,23 +1,23 @@
 {
-  "iteration": 0,
-  "date": "2026-05-18T00:59:35+02:00",
+  "iteration": 1,
+  "date": "2026-05-18T01:08:20+02:00",
   "action": "transform",
-  "hypothesis_id": "H-BLOCK-1",
-  "catalog_pattern": "A1 — add_cache_blocking",
-  "transform_type": "add_cache_blocking",
-  "rationale": "Memory-bound at 91% of single-core DRAM ceiling (AI=0.25 FLOP/byte). AVX2+FMA inner loop is already optimal — no SIMD or compiler flags to improve. Cache blocking raises AI to ~5.3 FLOP/byte (B=64), crossing the ridge point (2.75) into compute-bound territory. Expected 5× gain. Foundational — all other gains (OpenMP, restrict) multiply on top of this.",
+  "hypothesis_id": "H-OMP-1",
+  "catalog_pattern": "E1a — add_openmp_embarrassingly_parallel",
+  "transform_type": "add_openmp_embarrassingly_parallel",
+  "rationale": "Compute-bound at 15.3% of 75.2 GFLOP/s with 1 thread. 11 idle cores. The outer ii-loop is embarrassingly parallel: each ii-block writes only C[ii:ii+64,:] — no shared writes. Adding OpenMP static schedule targets 8-12x speedup (50-80 GFLOP/s expected). fp_variation_accepted=true (no cross-thread accumulation reordering).",
   "parameters": {
     "target_file": "matmul.cpp",
     "target_function": "multiply",
-    "loop_vars": ["i", "k", "j"],
-    "tile_sizes": {"ii": 64, "kk": 64, "jj": 64},
-    "target_cache_level": "L2",
-    "tile_basis": "3 × 64² × 8 = 96 KB fits in L2 (1280 KB); AI ≈ 64/12 = 5.3 FLOP/byte > ridge 2.75",
-    "element_type": "double",
-    "new_loop_structure": "for ii in 0..M step 64: for kk in 0..K step 64: for jj in 0..N step 64: for i in ii..min(ii+64,M): for k in kk..min(kk+64,K): a_ik=A.at(i,k); for j in jj..min(jj+64,N): C.at(i,j)+=a_ik*B.at(k,j)",
-    "notes": "Preserve ikj order within each tile so the inner j-loop remains unit-stride and the compiler keeps AVX2 vectorization. Tile boundaries must handle non-multiple-of-64 N gracefully."
+    "loop_var": "ii",
+    "pragma": "#pragma omp parallel for schedule(static)",
+    "placement": "immediately before: for (std::size_t ii = 0; ii < M; ii += BLOCK)",
+    "flags_to_add": ["-fopenmp"],
+    "makefile_ldflags_update": "add -fopenmp to LDFLAGS in Makefile",
+    "schedule": "static",
+    "fp_variation_accepted": true
   },
-  "success_criterion": "GFLOPS_delta_pct >= 200 (>= 18.8 GFLOP/s at N=2048) AND ymm registers still visible in objdump of inner j-loop",
-  "watch_for": "If ymm registers disappear after restructuring, add __restrict__ pointers to restore vectorization. If gain < 3×, retune tile size with A2 (try B=32 or B=128).",
-  "git_commit_message": "iter-0: add_cache_blocking 64×64×64 tiles targeting L2 cache"
+  "success_criterion": "GFLOPS_delta_pct >= 300 (>= 45.9 GFLOP/s at N=2048) AND multiple threads active in perf stat",
+  "watch_for": "If gain < 4x, B tiles are creating L3/DRAM contention across cores — apply H-RETUNE-1 next to widen tiles and reduce B reload frequency per core.",
+  "git_commit_message": "iter-1: add_openmp_embarrassingly_parallel on outer ii-loop (static schedule)"
 }
