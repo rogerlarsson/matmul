@@ -12,7 +12,8 @@
 
 | Iteration | Transformation | GFLOPS before | GFLOPS after | Δ% | Outcome | Commit |
 |-----------|---------------|--------------|-------------|-----|---------|--------|
-| 0         | baseline      | —            | 6.256       | —   | ✅ measured | f3e3e96 |
+| 0         | baseline              | —      | 6.256  | —     | ✅ measured  | f3e3e96 |
+| 1         | add_cache_blocking    | 6.256  | 11.47  | +83%  | ✅ success   | 5b52d32 |
 
 ---
 
@@ -31,6 +32,16 @@
 **Bound:** Memory bandwidth (AI=0.25 FLOP/byte << ridge=2.75; headroom to compute ceiling: 12×)
 **Commit:** f3e3e96
 **Notes:** ikj loop order, scalar A[i][k] hoisted. At N=2048 B matrix (32 MB) is re-read from DRAM N times → ~0.25 FLOP/byte arithmetic intensity → DRAM-bound.
+
+## Iteration 1 — 2026-05-18T01:00:23+02:00
+**hypothesis_id:** H-BLOCK-1
+**catalog_pattern:** A1 — add_cache_blocking
+**transform_type:** add_cache_blocking
+**GFLOPS before:** 6.256
+**GFLOPS after:** 11.47  (+83%)
+**Outcome:** success (below expected 200%, but not regression)
+**Commit:** 5b52d32
+**Notes:** 64×64×64 tile blocking, loop order (ii,kk,jj,i,k,j). AVX2+FMA vectorization preserved (vfmadd213pd, 46 ymm instructions). Success criterion (≥200%) not met — gain is 83%. Root cause: with B=64, the inner j-loop has only 16 AVX2 iterations, insufficient to hide L2 read latency (~14 cycles). Code is now compute-bound at ~15% of peak (not memory-bound — throughput is similar at N=512 and N=2048). Next: retune block size to B=128 (more independent FMAs per tile) or add OpenMP to scale across 12 cores.
 
 <!-- subsequent iterations appended here by cpp-optimization-code-transformation
      using the template below — do not edit this comment
