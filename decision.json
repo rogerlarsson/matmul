@@ -1,23 +1,19 @@
 {
-  "iteration": 1,
-  "date": "2026-05-18T01:08:20+02:00",
+  "iteration": 2,
+  "date": "2026-05-18T01:22:35+02:00",
   "action": "transform",
-  "hypothesis_id": "H-OMP-1",
-  "catalog_pattern": "E1a — add_openmp_embarrassingly_parallel",
-  "transform_type": "add_openmp_embarrassingly_parallel",
-  "rationale": "Compute-bound at 15.3% of 75.2 GFLOP/s with 1 thread. 11 idle cores. The outer ii-loop is embarrassingly parallel: each ii-block writes only C[ii:ii+64,:] — no shared writes. Adding OpenMP static schedule targets 8-12x speedup (50-80 GFLOP/s expected). fp_variation_accepted=true (no cross-thread accumulation reordering).",
+  "hypothesis_id": "H-RETUNE-1",
+  "catalog_pattern": "A2 — retune_block_size",
+  "transform_type": "retune_block_size",
+  "rationale": "Compute-bound at 22.6% of 326 GFLOP/s multi-core ceiling. B=64 gives only 16 AVX2 j-iterations per (i,k) pair — barely enough to hide L2 latency. B=128 doubles that to 32, giving OOO engine more independent loads. Tile 384 KB still fits L2 (1280 KB). Score: 18 > H-RESTRICT-1 (10.8).",
   "parameters": {
     "target_file": "matmul.cpp",
-    "target_function": "multiply",
-    "loop_var": "ii",
-    "pragma": "#pragma omp parallel for schedule(static)",
-    "placement": "immediately before: for (std::size_t ii = 0; ii < M; ii += BLOCK)",
-    "flags_to_add": ["-fopenmp"],
-    "makefile_ldflags_update": "add -fopenmp to LDFLAGS in Makefile",
-    "schedule": "static",
-    "fp_variation_accepted": true
+    "target_symbol": "BLOCK",
+    "B_old": 64,
+    "B_new": 128,
+    "basis": "3×128²×8=384 KB < L2=1280 KB; inner j=32 AVX2 iters vs 16"
   },
-  "success_criterion": "GFLOPS_delta_pct >= 300 (>= 45.9 GFLOP/s at N=2048) AND multiple threads active in perf stat",
-  "watch_for": "If gain < 4x, B tiles are creating L3/DRAM contention across cores — apply H-RETUNE-1 next to widen tiles and reduce B reload frequency per core.",
-  "git_commit_message": "iter-1: add_openmp_embarrassingly_parallel on outer ii-loop (static schedule)"
+  "success_criterion": "GFLOPS_delta_pct >= 30 (>= 95.8 GFLOP/s multi-threaded at N=2048)",
+  "watch_for": "With N=2048 and B=128: exactly 16 ii-tiles for 16 threads (1 per thread). If E-cores lag, variance increases. If gain < 20%, try schedule(dynamic,1) or OMP_NUM_THREADS=4.",
+  "git_commit_message": "iter-2: retune_block_size BLOCK 64→128 for better L2 latency hiding"
 }
