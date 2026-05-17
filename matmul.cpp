@@ -101,12 +101,21 @@ private:
     const std::size_t M = A.rows(), K = A.cols(), N = B.cols();
     Matrix C(M, N);
 
-    for (std::size_t i = 0; i < M; ++i)
-        for (std::size_t k = 0; k < K; ++k) {
-            const double a_ik = A.at(i, k);
-            for (std::size_t j = 0; j < N; ++j)
-                C.at(i, j) += a_ik * B.at(k, j);
-        }
+    constexpr std::size_t BLOCK = 64;
+
+    for (std::size_t ii = 0; ii < M; ii += BLOCK)
+        for (std::size_t kk = 0; kk < K; kk += BLOCK)
+            for (std::size_t jj = 0; jj < N; jj += BLOCK) {
+                const std::size_t i_end = std::min(ii + BLOCK, M);
+                const std::size_t k_end = std::min(kk + BLOCK, K);
+                const std::size_t j_end = std::min(jj + BLOCK, N);
+                for (std::size_t i = ii; i < i_end; ++i)
+                    for (std::size_t k = kk; k < k_end; ++k) {
+                        const double a_ik = A.at(i, k);
+                        for (std::size_t j = jj; j < j_end; ++j)
+                            C.at(i, j) += a_ik * B.at(k, j);
+                    }
+            }
     return C;
 }
 
