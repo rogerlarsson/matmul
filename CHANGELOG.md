@@ -47,6 +47,15 @@
 **Commit:** f09b8b3
 **Notes:** BLOCK 64→128. Tile 96→384 KB (still fits L2). Inner j-loop doubled from 16→32 AVX2 iterations. Gain +9.5% vs expected +30%. High variance (σ=9.1, range 70–88 GFLOP/s) — laptop turbo boost makes precise measurement difficult. With N=2048 and B=128, exactly 16 ii-tiles for 16 threads (1 per thread), so load imbalance between P-cores and E-cores may limit gain. Next: H-RESTRICT-1 or H-BLAS-1 ceiling reference.
 
+#### Build command
+```
+g++ -std=c++20 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion \
+    -Wnull-dereference -Wdouble-promotion \
+    -O3 -march=native -funroll-loops -ffast-math -DNDEBUG \
+    -fopenmp \
+    matmul.cpp -o matmul
+```
+
 ## Iteration 2 — 2026-05-18T01:08:20+02:00
 **hypothesis_id:** H-OMP-1
 **catalog_pattern:** E1a — add_openmp_embarrassingly_parallel
